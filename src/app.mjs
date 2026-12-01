@@ -44,25 +44,70 @@ function drawPlot() {
   const x = value => 16 + (value - left) / (right - left) * (width - 32);
   const radius = rows.length > 60 ? 2.7 : 4;
   const pitch = 2 * radius + 2;
-  const lanes = [];
-  const points = document.createDocumentFragment();
+  const groups = new Map();
   differences.forEach((d, i) => {
-    const cx = x(d);
-    let lane = lanes.findIndex(occupied => occupied.every(previous => Math.abs(previous - cx) >= pitch));
-    if (lane === -1) { lane = lanes.length; lanes.push([]); }
-    lanes[lane].push(cx);
-    const description = `${rows[i].id}：${label} = ${d}`;
-    const dot = svgNode('circle', { cx, cy: 12 + lane * pitch, r: radius, class: 'observation',
-      'data-id': rows[i].id, 'data-difference': d, 'aria-label': description });
-    dot.append(svgNode('title', {}, description));
-    points.append(dot);
+    const group = groups.get(d);
+    if (group) group.count++;
+    else groups.set(d, { first: i, count: 1 });
   });
-  const y = 26 + lanes.length * pitch;
+
+  const lanes = [];
+  const countDescriptions = [];
+  differences.forEach((d, i) => {
+    const { first, count } = groups.get(d);
+    const badge = count > 6 ? `×${count}` : '';
+    if (badge && i !== first) return;
+
+    const cx = x(d);
+    const textWidth = badge.length * 8;
+    const shortSide = radius + (badge ? 4 : 0);
+    const longSide = shortSide + (badge ? textWidth + 4 : 0);
+    const faceLeft = cx + longSide > width - 2;
+    const start = cx - (faceLeft ? longSide : shortSide);
+    const end = cx + (faceLeft ? shortSide : longSide);
+    const textX = faceLeft ? start + 4 : cx + shortSide;
+    let lane = lanes.find(occupied => occupied.every(mark => mark.end + 2 <= start || end + 2 <= mark.start));
+    if (!lane) { lane = []; lanes.push(lane); }
+    lane.push({ d, i, cx, start, end, badge, count, textX, textWidth });
+    if (badge) countDescriptions.push(`差 ${d} は ${count} ペア`);
+  });
+
+  const points = document.createDocumentFragment();
+  let stackHeight = 0;
+  for (const lane of lanes) {
+    const lanePitch = lane.some(mark => mark.badge) ? 20 : pitch;
+    const cy = 12 + stackHeight + (lanePitch - pitch) / 2;
+    stackHeight += lanePitch;
+    for (const { d, i, cx, start, end, badge, count, textX, textWidth } of lane) {
+      const dot = svgNode('circle', { cx, cy, r: radius, class: 'observation', 'data-difference': d });
+      if (badge) {
+        const description = `${label} = ${d}：${count} ペア`;
+        const group = svgNode('g', { 'aria-label': description });
+        dot.setAttribute('data-count', count);
+        group.append(svgNode('title', {}, description),
+          svgNode('rect', { x: start, y: cy - 9, width: end - start, height: 18, rx: 9, fill: 'var(--bt-tint)' }),
+          dot, svgNode('text', { x: textX, y: cy + 4, textLength: textWidth, lengthAdjust: 'spacingAndGlyphs' }, badge));
+        points.append(group);
+      } else {
+        const description = `${rows[i].id}：${label} = ${d}`;
+        dot.setAttribute('data-id', rows[i].id);
+        dot.setAttribute('aria-label', description);
+        dot.append(svgNode('title', {}, description));
+        points.append(dot);
+      }
+    }
+  }
+  const y = 26 + stackHeight;
   const axisY = y + 26;
   plot.setAttribute('viewBox', `0 0 ${width} ${axisY + 23}`);
+  const dotKey = byId('chart').querySelector('.legend .dot');
+  dotKey.nextSibling.textContent = countDescriptions.length ? 'ペアの差（×は同じ差のペア数）' : '各ペア';
+  const pointDescription = countDescriptions.length
+    ? `全 ${rows.length} ペア。数字のない点は 1 ペア、× の数字は同じ差のペア数です。${countDescriptions.join('、')}。`
+    : `${rows.length} 個の点が各ペア、`;
   const drawing = document.createDocumentFragment();
   drawing.append(svgNode('title', { id: 'plot-title' }, `${label} の差の分布`),
-    svgNode('desc', { id: 'plot-desc' }, `右ほど値が大きく、破線は差 0 です。${rows.length} 個の点が各ペア、白抜きの丸が平均差 ${mean} を示します。${ci ? `横線は信頼区間 ${ci.lower} から ${ci.upper} です。` : '信頼区間は算出していません。'}各ペアの数値は図の下の表で確認できます。`));
+    svgNode('desc', { id: 'plot-desc' }, `右ほど値が大きく、破線は差 0 です。${pointDescription}白抜きの丸が平均差 ${mean} を示します。${ci ? `横線は信頼区間 ${ci.lower} から ${ci.upper} です。` : '信頼区間は算出していません。'}各ペアの数値は図の下の表で確認できます。`));
   function line(x1, y1, x2, y2, attrs) {
     drawing.append(svgNode('line', { x1, y1, x2, y2, ...attrs }));
   }
