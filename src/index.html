@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>対応のある平均差</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <main>
+    <header class="intro">
+      <h1>対応のある平均差<span id="headline-direction">A−B</span></h1>
+      <p>同じ対象で測った A と B を、1 組ずつ引き算します。各ペアの差がどこに集まるか、平均差をどのくらいの幅で推定できるかを見てみましょう。</p>
+    </header>
+    <div class="workspace">
+      <section class="panel editor" aria-labelledby="input-heading">
+        <h2 id="input-heading">ペアを入力</h2>
+        <label for="pairs">1 行に 1 ペア <span class="syntax">ID, A, B</span></label>
+        <p class="hint" id="pair-help">合成データか匿名 ID を使い、実名は入力しないでください。処理はブラウザ内で行います。</p>
+        <textarea id="pairs" rows="7" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="pair-help format-help status">P01,10,8
+P02,12,9
+P03,11,10
+P04,13,9
+P05,9,9
+P06,20,18</textarea>
+        <p class="hint" id="format-help">半角コンマまたはタブで区切ります。先頭・末尾の空行は無視し、途中の空行や欠測はエラーにします。入力順を保ちます。</p>
+        <details class="format">
+          <summary>入力できる形式と範囲</summary>
+          <p>1〜200 ペア、全体で 16,384 文字まで。ID は半角英数字・ハイフン・アンダースコアの 1〜24 文字です。大文字と小文字を区別し、同じ ID は使えません。</p>
+          <p>A と B は半角の十進数で、指数表記も使えます。各 64 文字まで、絶対値は 10⁹ 以下です。ゼロ以外は絶対値 10⁻¹⁰⁰ 以上を入力してください。</p>
+        </details>
+        <button id="reset-example" type="button">合成例に戻す</button>
+        <div class="controls">
+          <fieldset>
+            <legend>差の向き</legend>
+            <div class="radios">
+              <label><input id="direction-ab" type="radio" name="direction" value="ab" checked> A−B</label>
+              <label><input id="direction-ba" type="radio" name="direction" value="ba"> B−A</label>
+            </div>
+          </fieldset>
+          <div class="confidence-control">
+            <label for="confidence">信頼水準</label>
+            <select id="confidence"><option value="0.9">90%</option><option value="0.95" selected>95%</option><option value="0.99">99%</option></select>
+          </div>
+        </div>
+        <p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
+      </section>
+      <section class="panel results" id="results" aria-labelledby="result-heading">
+        <h2 id="result-heading">差の分布と平均 <span id="result-direction">A−B</span></h2>
+        <dl class="metrics">
+          <div class="mean"><dt>平均差</dt><dd id="mean-difference">—</dd></div>
+          <div><dt>ペア数 n</dt><dd id="pair-count">—</dd></div>
+        </dl>
+        <div class="interval">
+          <h3><span id="ci-level">95%</span> 信頼区間</h3>
+          <div class="bounds"><div><span>下限</span><output id="ci-lower">—</output></div><div><span>上限</span><output id="ci-upper">—</output></div></div>
+          <p id="ci-status"></p>
+        </div>
+        <figure id="chart" hidden>
+          <figcaption>数直線で見るペアの差</figcaption>
+          <ul class="legend" aria-label="図の凡例">
+            <li><i class="key dot" aria-hidden="true"></i>各ペア</li><li><i class="key ring" aria-hidden="true"></i>平均差</li><li><i class="key whisker" aria-hidden="true"></i>信頼区間</li><li><i class="key zero" aria-hidden="true"></i>差 0</li>
+          </ul>
+          <svg id="difference-plot" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 100" role="img" aria-labelledby="plot-title plot-desc"></svg>
+        </figure>
+        <dl class="secondary"><div><dt>標本標準偏差 s</dt><dd id="sd">—</dd></div><div><dt>標準誤差 SE</dt><dd id="se">—</dd></div><div><dt>自由度</dt><dd id="df">—</dd></div></dl>
+        <details id="pair-list" hidden>
+          <summary>入力順で各ペアの差を見る</summary>
+          <table><thead><tr><th scope="col">ID</th><th id="difference-heading" scope="col">差（A−B）</th></tr></thead><tbody id="difference-rows"></tbody></table>
+        </details>
+      </section>
+    </div>
+    <section class="reading" aria-labelledby="reading-heading">
+      <h2 id="reading-heading">区間の読み方</h2>
+      <p id="coverage">同じ抽出の仕組みと手順で区間を繰り返し作ると、その約 95% が固定された母平均差を含みます。今回の区間に母平均差が入る確率を表すものではありません。</p>
+      <p>同じ行の 2 値に対応する意味があり、ペア同士は独立であることが前提です。どのような無作為の仕組みでペアが得られたかを考えてください。特にペア数が少ないときは、差の分布が正規分布に近いという仮定が重要です。</p>
+      <details><summary>計算式を見る</summary><p>選んだ向きで各行の差 d を求め、その平均を平均差とします。差の標本分散は平均との差の二乗和を n−1 で割った値で、平方根が s です。SE = s / √n。両側信頼区間は「平均差 ± t × SE」で、t は自由度 n−1 の Student の t 分布の上側分位点です。たとえば信頼水準 95% では累積確率 0.975 の点を使います。</p></details>
+    </section>
+    <noscript><p>計算と図の表示には JavaScript を有効にしてください。</p></noscript>
+  </main>
+</body>
+</html>
